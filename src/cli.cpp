@@ -60,7 +60,7 @@ int main(int argc, char **argv) {
         if (a[1] == "self-check" && argc == 2) {
             auto r = demo();
             auto z = analyze(r);
-            cout << "FrameLab 1.1.2   /   PresentData 2.3.1   /   demo=" << z.peaks.size() << "\n";
+            cout << "FrameLab 1.1.3   /   PresentData 2.3.1   /   demo=" << z.peaks.size() << "\n";
 #ifdef _WIN32
             for (auto &s : diagnostics(false))
                 cout << s << "\n";
@@ -203,7 +203,7 @@ int main(int argc, char **argv) {
             }
             while (!c.done) {
                 if (c.running && ticks() - c.start.load() >= secs * hz())
-                    c.stop = true;
+                    c.requestStop();
                 Sleep(100);
             }
             if (c.error && (c.error != ERROR_BUFFER_OVERFLOW || c.run.frames.empty())) {
@@ -217,8 +217,10 @@ int main(int argc, char **argv) {
             // Explicit local correlation only. Keep absolute QPC out of exported sessions.
             if (printClock)
                 cout << "capture_qpc=" << c.start.load() << " frequency=" << uint64_t(hz()) << endl;
-            if (sync)
+            if (sync) {
                 cout << "bench_origin=" << c.start.load() << endl;
+                cout << "packet_wakes=" << c.packetWakes << " idle_timeouts=" << c.idleTimeouts << endl;
+            }
             cout << summary(c.run, z) << "\ncpu_pct=" << num(c.cpu, 4) << " peak_mb=" << num(c.peakMB)
                  << " lost=" << c.lost << " kernel=" << c.kernel << " coverage=" << c.coverage
                  << " startup=" << c.startup << endl;

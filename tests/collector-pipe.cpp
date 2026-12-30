@@ -13,6 +13,45 @@ using namespace lab;
 int wmain() {
     Handle parent(CreateEventW(nullptr, TRUE, TRUE, nullptr));
     REQUIRE(parent.ok());
+    {
+        // Real pipe and the same independently opened event as the collector.
+        Handle reader, writer;
+        REQUIRE(CreatePipe(&reader.h, &writer.h, nullptr, DWORD(4 * sizeof(Packet))));
+        Handle child(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+        const auto name = packetEvent(guid());
+        Handle ready(CreateEventW(nullptr, FALSE, FALSE, name.c_str()));
+        Handle notify(OpenEventW(EVENT_MODIFY_STATE, FALSE, name.c_str()));
+        Capture client;
+        REQUIRE(child.ok() && ready.ok() && notify.ok() && client.stopWake.ok());
+        REQUIRE(waitForPacket(child, nullptr, client.stopWake) == WAIT_TIMEOUT);
+        PipeWriter sender{writer, parent};
+        sender.notification = notify;
+        Packet p;
+        p.status = PacketNotify;
+        for (int i = 1; i <= 2; ++i) {
+            REQUIRE(sender.append(p, Frame{double(i), 1}));
+            if (i == 1)
+                REQUIRE(WaitForSingleObject(ready, 0) == WAIT_TIMEOUT);
+            REQUIRE(sender.send(p));
+        }
+        REQUIRE(waitForPacket(child, ready, client.stopWake) == WAIT_OBJECT_0 + 1);
+        REQUIRE(WaitForSingleObject(ready, 0) == WAIT_TIMEOUT);
+        DWORD bytes = 0;
+        for (int i = 1; i <= 2; ++i) {
+            Packet got;
+            REQUIRE(ReadFile(reader, &got, sizeof got, &bytes, nullptr) && bytes == sizeof got);
+            REQUIRE(got.status == PacketNotify && got.n == 1 && got.frames[0].t == i);
+        }
+        client.requestStop();
+        REQUIRE(client.stop && waitForPacket(child, ready, client.stopWake) == WAIT_OBJECT_0 + 2);
+        p.status = 2;
+        REQUIRE(sender.send(p));
+        REQUIRE(SetEvent(child));
+        REQUIRE(waitForPacket(child, ready, client.stopWake) == WAIT_OBJECT_0);
+        // A child exit must not discard the queued final packet.
+        REQUIRE(PeekNamedPipe(reader, nullptr, 0, nullptr, &bytes, nullptr) && bytes == sizeof p);
+        REQUIRE(ReadFile(reader, &p, sizeof p, &bytes, nullptr) && p.status == 2 && !p.n);
+    }
     Handle pipe;
     {
         Handle reader;

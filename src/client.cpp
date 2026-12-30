@@ -164,11 +164,14 @@ void Capture::loop(DWORD pid, bool full, bool elevate) {
     Handle pipe(CreateNamedPipeW(channel(id).c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
                                  PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_NOWAIT | PIPE_REJECT_REMOTE_CLIENTS,
                                  1, 4096, 512 * 1024, 1000, &attr));
-    LocalFree(sd);
     if (!pipe.ok()) {
         error = GetLastError();
+        LocalFree(sd);
         return;
     }
+    Handle notification(CreateEventW(&attr, FALSE, FALSE, packetEvent(id).c_str()));
+    const bool canNotify = notification.ok() && GetLastError() != ERROR_ALREADY_EXISTS;
+    LocalFree(sd);
     auto exe = binary().parent_path() / L"FrameLab-Collector.exe";
     auto params = id + L" " + to_wstring(GetCurrentProcessId());
     wchar_t sys[MAX_PATH];
@@ -216,6 +219,7 @@ void Capture::loop(DWORD pid, bool full, bool elevate) {
     // Each successful read replaces the entire packet. Keep one buffer
     // across empty nonblocking polls as well as successful deliveries.
     Packet p;
+    HANDLE wake = nullptr;
     while (!finished) {
         if (stop && !sent) {
             DWORD x = StopCode;
@@ -226,7 +230,16 @@ void Capture::loop(DWORD pid, bool full, bool elevate) {
                 error = ERROR_BROKEN_PIPE;
                 break;
             }
-            if (WaitForSingleObject(helper, 25) == WAIT_OBJECT_0) {
+            auto why = waitForPacket(helper, wake, stopWake);
+            if (why == WAIT_OBJECT_0 + 1)
+                ++packetWakes;
+            if (why == WAIT_TIMEOUT)
+                ++idleTimeouts;
+            if (why == WAIT_FAILED) {
+                error = GetLastError();
+                break;
+            }
+            if (why == WAIT_OBJECT_0) {
                 DWORD pending = 0;
                 if (!PeekNamedPipe(pipe, nullptr, 0, nullptr, &pending, nullptr) || !pending) {
                     error = ERROR_BROKEN_PIPE;
@@ -240,6 +253,7 @@ void Capture::loop(DWORD pid, bool full, bool elevate) {
             break;
         }
         lastData = GetTickCount64();
+        wake = canNotify && p.status == PacketNotify ? notification.h : nullptr;
         if (p.error) {
             if (p.error == ERROR_BUFFER_OVERFLOW)
                 buffer.frames({}, max<unsigned>(p.lost, 1));

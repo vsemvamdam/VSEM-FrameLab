@@ -13,7 +13,7 @@ $measure=Join-Path $PSScriptRoot 'scripts/Measure-Bench.ps1'
 $demo=Join-Path $PSScriptRoot 'examples/Demo.json'
 $manifest=Join-Path $PSScriptRoot 'SHA256SUMS.txt'
 function Test-ReleaseFiles {
- $expected=@('FrameLab-CLI.exe','FrameLab-Bench.exe','FrameLab-Collector.exe','FrameLab-Tests.exe','VSEM-FrameLab.exe','scripts/Measure-Bench.ps1','scripts/Compare-Bench.ps1','scripts/compare_presentmon.py','scripts/compare_game_runs.py','examples/Demo.json','Verify-Windows.ps1')
+ $expected=@('FrameLab-CLI.exe','FrameLab-Bench.exe','FrameLab-Collector.exe','FrameLab-Tests.exe','VSEM-FrameLab.exe','scripts/Measure-Bench.ps1','scripts/Compare-Bench.ps1','scripts/compare_presentmon.py','scripts/compare_game_runs.py','scripts/compare_game_versions.py','examples/Demo.json','Verify-Windows.ps1')
  $seen=@{}
  foreach($s in Get-Content -LiteralPath $manifest){
   if($s -notmatch '^([0-9a-fA-F]{64})  ([A-Za-z0-9_][A-Za-z0-9_./ -]*)$' -or $s.Contains('..')) {throw 'Unsafe checksum list'}
@@ -68,6 +68,8 @@ function Run-Bench([string]$id,[bool]$on,[int]$sec,[bool]$pm=$false,[bool]$detai
    if($ElevateCollector){$cliArgs+='--elevate'}
    $lines=@(& $cli @cliArgs)
    Assert-Native "capture $id"
+   $wakeLine=$lines | Where-Object {$_ -match '^packet_wakes='} | Select-Object -First 1
+   if($wakeLine){Write-Check "$id $wakeLine"}
    $syncLine=$lines | Where-Object {$_ -match '^bench_origin='} | Select-Object -First 1
    if(!$syncLine){throw 'Missing capture clock'}
    $sync=[double]($syncLine -split '=')[1]

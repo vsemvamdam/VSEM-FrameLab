@@ -357,7 +357,7 @@ struct App : View {
     }
     void stopNow() {
         if (cap)
-            cap->stop = true;
+            cap->requestStop();
         else {
             waiting = false;
             if (tray)
@@ -952,7 +952,7 @@ struct App : View {
         case WM_CLOSE:
             if (cap) {
                 closing = true;
-                cap->stop = true;
+                cap->requestStop();
             } else
                 DestroyWindow(w);
             return 0;

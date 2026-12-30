@@ -4,9 +4,12 @@
 #include "present_flags.hpp"
 #include "PresentData/PresentMonTraceSession.hpp"
 namespace lab {
-int collect(const Command &cmd, HANDLE pipe, HANDLE parent) {
+int collect(const Command &cmd, HANDLE pipe, HANDLE parent, HANDLE notification) {
     PipeWriter out{pipe, parent};
+    out.notification = notification;
     Packet p;
+    if (notification)
+        p.status = PacketNotify;
     auto fail = [&](DWORD c) {
         p.error = c;
         out.send(p);
@@ -252,7 +255,8 @@ int entry(int argc, wchar_t **argv) {
     }
     if (got != sizeof cmd || cmd.magic != Protocol || cmd.full > 1 || !cmd.pid)
         return 2;
-    return collect(cmd, pipe, parent);
+    Handle notify(OpenEventW(EVENT_MODIFY_STATE, FALSE, packetEvent(id).c_str()));
+    return collect(cmd, pipe, parent, notify);
 }
 } // namespace lab
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {

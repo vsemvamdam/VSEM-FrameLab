@@ -110,6 +110,18 @@ struct Packet {
     Signal signals[128]{};
 };
 static_assert(sizeof(Packet) < 16384);
+// Packet layout is unchanged. Status 1 advertises a working auto-reset
+// event, 0 keeps compatibility with polling collectors, 2 ends the stream.
+constexpr DWORD PacketNotify = 1;
+inline wstring packetEvent(const wstring &id) { return L"Local\\VSEM.FrameLab.Packet." + id; }
+inline DWORD waitForPacket(HANDLE helper, HANDLE packet, HANDLE stopWake) {
+    if (!packet || !stopWake)
+        return WaitForSingleObject(helper, 25);
+    // The pipe holds the data. Each wake drains it to ERROR_NO_DATA, even
+    // if several writes were coalesced. Keep checking the liveness timeout.
+    HANDLE handles[]{helper, packet, stopWake};
+    return WaitForMultipleObjects(3, handles, FALSE, 500);
+}
 inline wstring channel(const wstring &id) { return L"\\\\.\\pipe\\VSEM.FrameLab." + id; }
 inline wstring benchReady(DWORD pid) { return L"Local\\VSEM.FrameLab.Bench." + to_wstring(pid); }
 struct Capture {
@@ -117,13 +129,21 @@ struct Capture {
     atomic<unsigned> error = 0, kernel = 0, lost = 0, coverage = 0, startup = 0;
     atomic<LONGLONG> start = 0, mark = 0;
     atomic<double> cpu = 0, memory = 0, peakMB = 0;
+    // Only the worker updates these. Bench diagnostics read them after done.
+    unsigned packetWakes = 0, idleTimeouts = 0;
     Run run;
     LivePreview preview;
+    Handle stopWake{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
     thread worker;
     void begin(DWORD pid, bool full, bool elevate);
     void loop(DWORD pid, bool full, bool elevate);
-    ~Capture() {
+    void requestStop() {
         stop = true;
+        if (stopWake.ok())
+            SetEvent(stopWake);
+    }
+    ~Capture() {
+        requestStop();
         if (worker.joinable())
             worker.join();
     }

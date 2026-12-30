@@ -2,8 +2,8 @@
 101 ICON "app.ico"
 102 ICON "record.ico"
 1 VERSIONINFO
- FILEVERSION 1,1,2,0
- PRODUCTVERSION 1,1,2,0
+ FILEVERSION 1,1,3,0
+ PRODUCTVERSION 1,1,3,0
  FILEOS 0x40004
  FILETYPE 1
 BEGIN
@@ -13,8 +13,8 @@ BEGIN
   BEGIN
    VALUE "ProductName", "VSEM FrameLab"
    VALUE "FileDescription", "VSEM FrameLab / offline frame analysis"
-   VALUE "FileVersion", "1.1.2"
-   VALUE "ProductVersion", "1.1.2"
+   VALUE "FileVersion", "1.1.3"
+   VALUE "ProductVersion", "1.1.3"
   END
  END
  BLOCK "VarFileInfo"

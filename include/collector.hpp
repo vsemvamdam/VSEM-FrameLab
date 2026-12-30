@@ -29,6 +29,7 @@ struct PipeWriter {
     HANDLE pipe, parent;
     bool ok = true;
     ULONGLONG lastSample = 0;
+    HANDLE notification = nullptr;
     bool send(Packet &p) {
         if (!ok)
             return false;
@@ -42,6 +43,8 @@ struct PipeWriter {
         for (int n = 0; n < 50; n++) {
             if (WriteFile(pipe, &p, sizeof p, &written, nullptr) && written == sizeof p) {
                 p.n = p.ns = 0;
+                if (notification)
+                    SetEvent(notification);
                 return true;
             }
             if (WaitForSingleObject(parent, 10) != WAIT_TIMEOUT)

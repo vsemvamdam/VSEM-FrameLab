@@ -26,6 +26,7 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'scripts/Measure-Bench.ps1') -De
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'scripts/Compare-Bench.ps1') -Destination (Join-Path $folder 'scripts')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'scripts/compare_presentmon.py') -Destination (Join-Path $folder 'scripts')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'scripts/compare_game_runs.py') -Destination (Join-Path $folder 'scripts')
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'scripts/compare_game_versions.py') -Destination (Join-Path $folder 'scripts')
 $lines=Get-ChildItem -File -Recurse -LiteralPath $folder | Sort-Object FullName | ForEach-Object {
  $relative=$_.FullName.Substring($folder.Length+1).Replace('\','/')
  (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()+'  '+$relative

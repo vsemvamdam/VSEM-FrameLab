@@ -1,0 +1,12 @@
+/build/
+/dist/
+.DS_Store
+*.user
+*.etl
+*.dmp
+/Checks-*/
+/data/
+*.log
+*.pdb
+*.exe
+__pycache__/

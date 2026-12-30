@@ -1,0 +1,30 @@
+name: Windows x64
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and test Debug and Release
+        shell: pwsh
+        run: ./test.ps1 -Build
+      - name: Check the portable package
+        shell: pwsh
+        run: |
+          ./package.ps1
+          ./dist/VSEM-FrameLab/Verify-Windows.ps1 -ResultsRoot "$PWD/build/checks"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VSEM-FrameLab-Windows-x64
+          path: |
+            dist/VSEM-FrameLab-Windows-x64.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error

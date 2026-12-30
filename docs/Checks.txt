@@ -1,0 +1,15 @@
+VSEM FrameLab 1.1.0 | Windows 11 x64 | 2026-12-30
+Debug and Release | core 385 assertions | CTest 4/4 per configuration
+Independent statistics | 7 datasets x 10 metrics
+1000 intervals (999 x 2 ms + 1 x 32 ms)
+FPS 492.6108 | 1% low 200.00 | 0.1% low 31.25 | excess 30.00 ms | episodes 1
+
+Direct3D 11 hardware | CLI + collector | warmup 4 s
+run,seconds,frames,mean_ms,p99_ms,cpu_pct,peak_mib,lost,scheduled,missed,extra,unmatched,median_abs_error_ms
+1-off,30,11513,2.258593,2.5672,,,,,,,,
+1-on,30,11573,2.246784,2.5717,0.0467,70.18,0,17,0,0,0,0.0003
+2-on,30,11534,2.254402,2.5813,0.0596,69.77,0,17,0,0,0,0.0003
+2-off,30,11500,2.260951,2.5852,,,,,,,,
+3-off,30,11447,2.271547,2.5879,,,,,,,,
+3-on,30,11575,2.246291,2.5640,0.0499,63.39,0,17,0,0,0,0.0003
+detail,25,9294,2.259672,2.6252,0.1364,94.59,0,14,0,0,0,0.0003

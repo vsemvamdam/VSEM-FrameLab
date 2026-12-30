@@ -1,8 +1,9 @@
 # Windows PowerShell 5.1+ or PowerShell 7. Run from the extracted portable folder.
 [CmdletBinding()]
 param([switch]$CheckFiles,[switch]$Pairs,[switch]$BenchOnly,[switch]$Detailed,[string]$ResultsRoot,[switch]$Full,[switch]$Quick,[switch]$ElevateCollector,[switch]$Defender,
-      [string]$PresentMon=(Join-Path $PSScriptRoot '..\Reference\PresentMon-2.3.1-x64.exe'))
+      [string]$PresentMon)
 $ErrorActionPreference='Stop'
+if(!$PresentMon){$PresentMon=Join-Path $PSScriptRoot '..\Reference\PresentMon-2.3.1-x64.exe'}
 $csvOptions=@{}
 if($PSVersionTable.PSVersion.Major -lt 6){$csvOptions.NoTypeInformation=$true}
 $cli=Join-Path $PSScriptRoot 'FrameLab-CLI.exe'

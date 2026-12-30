@@ -21,6 +21,9 @@ jobs:
         run: |
           ./package.ps1
           ./dist/VSEM-FrameLab/Verify-Windows.ps1 -ResultsRoot "$PWD/build/checks"
+      - name: Check manifest in Windows PowerShell 5.1
+        shell: powershell
+        run: ./dist/VSEM-FrameLab/Verify-Windows.ps1 -CheckFiles
       - uses: actions/upload-artifact@v4
         with:
           name: VSEM-FrameLab-Windows-x64

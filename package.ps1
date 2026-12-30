@@ -1,6 +1,8 @@
 [CmdletBinding()]
-param([string]$Bin=(Join-Path $PSScriptRoot 'build/win64/Release'),[string]$Destination=(Join-Path $PSScriptRoot 'dist'),[switch]$Build)
+param([string]$Bin,[string]$Destination,[switch]$Build)
 $ErrorActionPreference='Stop'
+if(!$Bin){$Bin=Join-Path $PSScriptRoot 'build/win64/Release'}
+if(!$Destination){$Destination=Join-Path $PSScriptRoot 'dist'}
 if($Build){& (Join-Path $PSScriptRoot 'build.ps1') -Config Release;& (Join-Path $PSScriptRoot 'test.ps1') -Config Release}
 $null=New-Item -ItemType Directory -Force -Path $Destination
 $dest=(Resolve-Path -LiteralPath $Destination).Path

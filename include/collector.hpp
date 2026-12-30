@@ -2,6 +2,25 @@
 #include "win.hpp"
 #include <iterator>
 namespace lab {
+// Alias only the threads observed in this capture. An exhausted table can
+// still resolve known threads, without allocating a node on every Present.
+class ThreadAliases {
+    map<DWORD, unsigned> ids;
+    const unsigned limit;
+
+  public:
+    explicit ThreadAliases(unsigned maxEntries = 65535) : limit(maxEntries) {}
+    unsigned operator()(DWORD tid) {
+        if (!tid)
+            return 0;
+        if (ids.size() >= limit) {
+            auto it = ids.find(tid);
+            return it == ids.end() ? 0u : it->second;
+        }
+        return ids.try_emplace(tid, unsigned(ids.size() + 1)).first->second;
+    }
+};
+
 using FocusHistory = deque<pair<uint64_t, bool>>;
 inline bool focusedThroughout(const FocusHistory &focus, uint64_t start, uint64_t end) {
     auto entry = upper_bound(focus.begin(), focus.end(), end, [](uint64_t t, const auto &e) { return t < e.first; });

@@ -304,6 +304,11 @@ struct PMTraceConsumer
     bool mFilteredEvents = false;       // Whether the trace session was configured to filter non-PresentMon events
     bool mFilteredProcessIds = false;   // Whether to filter presents to specific processes
 
+    // Readers that drain the ring periodically can opt out of per-Present
+    // notifications. A live session can also skip process lifecycle events.
+    bool mSignalEventsReady = true;
+    bool mEnableProcessProvider = true;
+
     // Whether the analysis should track...
     bool mTrackDisplay = true;         // ... presents to the display.
     bool mTrackGPU = false;            // ... GPU work.

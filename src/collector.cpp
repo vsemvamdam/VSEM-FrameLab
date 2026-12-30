@@ -24,6 +24,10 @@ int collect(const Command &cmd, HANDLE pipe, HANDLE parent, HANDLE notification)
     pm->mTrackDisplay = true;
     pm->mTrackFrameType = true;
     pm->mTrackInput = false;
+    // This real-time reader drains the Present ring on its own cadence.
+    // The parent and target are monitored by handle, independent of ETW.
+    pm->mSignalEventsReady = false;
+    pm->mEnableProcessProvider = false;
     pm->mFilteredProcessIds = true;
     pm->AddTrackedProcessForFiltering(cmd.pid);
     pm->mDeferralTimeLimit = (uint64_t)(hz() * 2);
@@ -57,10 +61,9 @@ int collect(const Command &cmd, HANDLE pipe, HANDLE parent, HANDLE notification)
         system->stop();
     };
     try {
-        vector<ProcessEvent> processes;
         vector<shared_ptr<PresentEvent>> events;
         map<uint64_t, Flow> streams;
-        map<DWORD, unsigned> threads;
+        ThreadAliases alias;
         FocusHistory focus;
         auto watch = [&]() {
             DWORD pid = 0;
@@ -70,15 +73,8 @@ int collect(const Command &cmd, HANDLE pipe, HANDLE parent, HANDLE notification)
             if (focus.size() > 1024)
                 focus.pop_front();
         };
-        auto alias = [&](DWORD t) {
-            if (!t || threads.size() >= 65535)
-                return 0u;
-            return threads.emplace(t, unsigned(threads.size() + 1)).first->second;
-        };
         auto drain = [&]() {
-            processes.clear();
             events.clear();
-            pm->DequeueProcessEvents(processes);
             pm->DequeuePresentEvents(events);
             for (auto &ev : events) {
                 auto &v = *ev;

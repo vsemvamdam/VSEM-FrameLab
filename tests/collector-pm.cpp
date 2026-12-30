@@ -36,6 +36,21 @@ int wmain() {
     REQUIRE(lab::presentFlags(PresentResult::Discarded, true) == lab::Dropped);
     REQUIRE(!(lab::presentFlags(PresentResult::Unknown, false) & lab::Skip));
     std::vector<std::shared_ptr<PresentEvent>> events;
+    for (bool notify : {true, false}) {
+        PMTraceConsumer pm(8);
+        REQUIRE(pm.mSignalEventsReady && pm.mEnableProcessProvider);
+        pm.mSignalEventsReady = notify;
+        pm.mEnableProcessProvider = false;
+        flip(pm, 11, 10);
+        REQUIRE(WaitForSingleObject(pm.hEventsReadyEvent, 0) == (notify ? WAIT_OBJECT_0 : WAIT_TIMEOUT));
+        pm.DequeuePresentEvents(events);
+        REQUIRE(events.size() == 1 && events[0]->StartupDiscard);
+        auto next = flip(pm, 11, 50);
+        REQUIRE(WaitForSingleObject(pm.hEventsReadyEvent, 0) == (notify ? WAIT_OBJECT_0 : WAIT_TIMEOUT));
+        pm.DequeuePresentEvents(events);
+        REQUIRE(events.size() == 1 && events[0] == next && !next->IsLost);
+        REQUIRE(!pm.mNumOverflowedPresents);
+    }
     for (bool dwmFirst : {true, false}) {
         PMTraceConsumer pm(8);
         // Choose roles after insertion so the test covers both unordered_map traversal orders.

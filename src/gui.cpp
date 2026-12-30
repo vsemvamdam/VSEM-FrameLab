@@ -182,6 +182,7 @@ struct App : View {
     fs::path home;
     Config cfg;
     DWORD ticksWait = 0;
+    bool slowTimer = false;
     NOTIFYICONDATAW note{sizeof(note)};
     string T(string ru, string enText) { return tr(ru, enText); }
     void refresh() { InvalidateRect(w, nullptr, FALSE); }
@@ -299,6 +300,12 @@ struct App : View {
         note.uCallbackMessage = WM_APP + 7;
         SetTimer(w, 1, 250, nullptr);
     }
+    // The timer only refreshes the UI and checks capture state. Packet
+    // delivery, hotkeys and stop requests do not depend on its cadence.
+    void backgroundTimer(bool slow) {
+        if (slowTimer != slow && SetTimer(w, 1, slow ? 1000 : 250, nullptr))
+            slowTimer = slow;
+    }
     void setTray(bool enabled) {
         if (!enabled) {
             if (tray)
@@ -356,6 +363,7 @@ struct App : View {
         cap->begin(pid, full, elevate);
     }
     void stopNow() {
+        backgroundTimer(false);
         if (cap)
             cap->requestStop();
         else {
@@ -383,6 +391,7 @@ struct App : View {
             return;
         }
         if (cap->done) {
+            backgroundTimer(false);
             auto c = std::move(cap);
             UnregisterHotKey(w, 1);
             waiting = capturing = false;
@@ -440,6 +449,7 @@ struct App : View {
                 setTray(true);
         }
         bool visible = IsWindowVisible(w) && !IsIconic(w);
+        backgroundTimer(!visible && !cap->stop && !closing);
         cap->preview.show(visible && page == Rec);
         if (!visible)
             return;
@@ -885,8 +895,10 @@ struct App : View {
                 setTray(true);
                 if (tray)
                     ShowWindow(w, SW_HIDE);
-            } else
+            } else {
+                backgroundTimer(false);
                 refresh();
+            }
             return 0;
         case WM_APP + 7:
             if (b == WM_LBUTTONUP)
@@ -952,6 +964,7 @@ struct App : View {
         case WM_CLOSE:
             if (cap) {
                 closing = true;
+                backgroundTimer(false);
                 cap->requestStop();
             } else
                 DestroyWindow(w);

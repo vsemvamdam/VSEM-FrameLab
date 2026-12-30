@@ -3048,7 +3048,9 @@ void PMTraceConsumer::ApplyPresentFrameType(
 // TODO: consider separating process and present events, would reduce unneccessary mutex locking
 void PMTraceConsumer::SignalEventsReady()
 {
-    SetEvent(hEventsReadyEvent);
+    if (mSignalEventsReady) {
+        SetEvent(hEventsReadyEvent);
+    }
 }
 
 void PMTraceConsumer::HandleMetadataEvent(EVENT_RECORD* pEventRecord)

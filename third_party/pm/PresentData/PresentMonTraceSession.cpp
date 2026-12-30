@@ -734,11 +734,13 @@ ULONG EnableProvidersListing(
 
     // Microsoft_Windows_Kernel_Process
     //
-    provider.ClearFilter();
-    provider.AddEvent<Microsoft_Windows_Kernel_Process::ProcessStart_Start>();
-    provider.AddEvent<Microsoft_Windows_Kernel_Process::ProcessStop_Stop>();
-    status = provider.Enable(sessionHandle, Microsoft_Windows_Kernel_Process::GUID);
-    if (status != ERROR_SUCCESS && status != ERROR_ACCESS_DENIED) return status;
+    if (pmConsumer->mEnableProcessProvider) {
+        provider.ClearFilter();
+        provider.AddEvent<Microsoft_Windows_Kernel_Process::ProcessStart_Start>();
+        provider.AddEvent<Microsoft_Windows_Kernel_Process::ProcessStop_Stop>();
+        status = provider.Enable(sessionHandle, Microsoft_Windows_Kernel_Process::GUID);
+        if (status != ERROR_SUCCESS && status != ERROR_ACCESS_DENIED) return status;
+    }
 
 
     // Microsoft_Windows_D3D9

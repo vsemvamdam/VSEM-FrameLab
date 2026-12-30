@@ -74,6 +74,37 @@ class GameRuns(unittest.TestCase):
         self.assertAlmostEqual(off["low1_fps"], 1000/550)
         self.assertEqual((off["fps"], off["p99_ms"], off["max_ms"]), (2, 500, 600))
 
+    def test_three_modes(self):
+        windows, data = [], []
+        for i, mode in enumerate((0, 1, 2, 1, 2, 0, 2, 0, 1)):
+            a = self.base + i * 70 * self.hz
+            windows.append((i+1, i//3+1, mode, a, a+60*self.hz))
+            ms = (500, 600, 750)[mode]
+            for t in range(ms, 60001, ms):
+                data.append(("local.exe", 45678, "0xAA", ms, 0, a+t*self.hz//1000))
+        self.save(self.ref, self.columns, data)
+        self.save(self.manifest, ("run", "pair", "recording", "start_qpc", "end_qpc"), windows[::-1])
+        with self.assertRaises(InputError):
+            compare(self.manifest, self.ref)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            main([str(self.manifest), str(self.ref), "--three-modes"])
+        result = json.loads(out.getvalue())
+        self.assertNotIn("pairs", result)
+        self.assertEqual([b["off"]["run"] for b in result["blocks"]], [1, 6, 8])
+        self.assertEqual([b["cli"]["run"] for b in result["blocks"]], [2, 4, 9])
+        self.assertEqual([b["tray"]["run"] for b in result["blocks"]], [3, 5, 7])
+        stats = result["summary"]
+        self.assertAlmostEqual(stats["cli_vs_off_pct"]["fps"]["mean"], -100/6)
+        self.assertAlmostEqual(stats["tray_vs_off_pct"]["fps"]["mean"], -100/3)
+        self.assertAlmostEqual(stats["tray_vs_cli_pct"]["low1_fps"]["mean"], -20)
+        self.assertAlmostEqual(stats["tray_vs_cli_pct"]["p99_ms"]["mean"], 25)
+        for bad in (windows[:-1], windows[:-1]+[(9, 3, 0, *windows[-1][3:])],
+                    windows[:-1]+[(9, 3, 3, *windows[-1][3:])]):
+            self.save(self.manifest, ("run", "pair", "recording", "start_qpc", "end_qpc"), bad)
+            with self.assertRaises(InputError):
+                compare(self.manifest, self.ref, three_modes=True)
+
     def test_strict_manifest(self):
         a, b, *rest = self.windows
         for bad in (self.windows[:-1], self.windows+[b], [a, (1, *b[1:]), *rest],

@@ -105,6 +105,14 @@ int wmain() {
         REQUIRE(!other.append(p, Signal{}));
         REQUIRE(p.ns == size(p.signals));
     }
+    {
+        ThreadAliases alias(2);
+        REQUIRE(alias(0) == 0);
+        REQUIRE(alias(42) == 1 && alias(42) == 1);
+        REQUIRE(alias(11) == 2);
+        REQUIRE(alias(28) == 0);
+        REQUIRE(alias(42) == 1 && alias(11) == 2);
+    }
     FocusHistory focus{{5, true}, {20, false}, {90, true}};
     REQUIRE(!focusedThroughout(focus, 1, 10));
     REQUIRE(!focusedThroughout(focus, 10, 20));

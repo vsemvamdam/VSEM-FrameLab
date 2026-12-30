@@ -48,6 +48,7 @@ class GameRuns(unittest.TestCase):
         result = self.run_check(windows=self.windows[::-1])
         self.assertEqual(result["distinct_primary_chains"], 2)
         first, second, third = result["pairs"]
+        self.assertNotIn("max_end_s", first["off"])
         self.assertEqual((first["off"]["n"], first["off"]["seconds"]), (120, 60))
         self.assertEqual((second["off"]["run"], second["on"]["run"]), (4, 3))
         self.assertAlmostEqual(first["delta_pct"]["fps"], -100/6)
@@ -94,6 +95,9 @@ class GameRuns(unittest.TestCase):
         self.assertEqual([b["off"]["run"] for b in result["blocks"]], [1, 6, 8])
         self.assertEqual([b["cli"]["run"] for b in result["blocks"]], [2, 4, 9])
         self.assertEqual([b["tray"]["run"] for b in result["blocks"]], [3, 5, 7])
+        # Equal durations retain the earliest timestamps.
+        self.assertEqual(result["blocks"][0]["off"]["max_end_s"], .5)
+        self.assertEqual(result["blocks"][0]["off"]["low1_counts_10s"], [2, 0, 0, 0, 0, 0])
         stats = result["summary"]
         self.assertAlmostEqual(stats["cli_vs_off_pct"]["fps"]["mean"], -100/6)
         self.assertAlmostEqual(stats["tray_vs_off_pct"]["fps"]["mean"], -100/3)
@@ -104,6 +108,26 @@ class GameRuns(unittest.TestCase):
             self.save(self.manifest, ("run", "pair", "recording", "start_qpc", "end_qpc"), bad)
             with self.assertRaises(InputError):
                 compare(self.manifest, self.ref, three_modes=True)
+
+    def test_slowest_intervals_at_bin_edges(self):
+        windows, data = [], []
+        for i in range(9):
+            a = self.base + i * 70 * self.hz
+            windows.append((i+1, i//3+1, i%3, a, a+60*self.hz))
+            # Move the endpoints preceding 10 s and 60 s back by 50 and 75 ms.
+            prev = 0
+            for t in range(500, 60001, 500):
+                end = {9500: 9450, 59500: 59425}.get(t, t)
+                data.append(("local.exe", 45678, "0xAA", end-prev, 0, a+end*self.hz//1000))
+                prev = end
+        self.save(self.ref, self.columns, data)
+        self.save(self.manifest, ("run", "pair", "recording", "start_qpc", "end_qpc"), windows)
+        result = compare(self.manifest, self.ref, self.hz, three_modes=True)
+        for b in result["blocks"]:
+            for mode in ("off", "cli", "tray"):
+                self.assertEqual(b[mode]["max_ms"], 575)
+                self.assertEqual(b[mode]["max_end_s"], 60)
+                self.assertEqual(b[mode]["low1_counts_10s"], [1, 0, 0, 0, 0, 1])
 
     def test_strict_manifest(self):
         a, b, *rest = self.windows

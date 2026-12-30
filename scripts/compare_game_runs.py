@@ -46,6 +46,7 @@ class Chain:
     last: int = -1
     complete: bool = True
     values: list = field(default_factory=list)
+    end_ticks: list = None
 
     def add(self, q, ms, ticks, start):
         # Count even malformed intervals so a broken primary cannot silently
@@ -57,7 +58,19 @@ class Chain:
             self.complete = False
         if self.complete and previous >= start:
             self.values.append(ms)
+            if self.end_ticks is not None:
+                self.end_ticks.append(q - start)
         self.last = q
+
+    def tail_timing(self, hz):
+        # stats() sorts the durations in place. Match durations to relative
+        # endpoints first, retaining chronological order for equal durations.
+        n = len(self.values)
+        slowest = sorted(range(n), key=self.values.__getitem__, reverse=True)[:(n + 99) // 100]
+        counts = [0] * (SECONDS // 10)
+        for i in slowest:
+            counts[(self.end_ticks[i] - 1) // (10 * hz)] += 1
+        return dict(max_end_s=self.end_ticks[slowest[0]] / hz, low1_counts_10s=counts)
 
 
 @dataclass
@@ -70,7 +83,7 @@ class Window:
     chains: dict = field(default_factory=dict)
     after: dict = field(default_factory=dict)
 
-    def measure(self):
+    def measure(self, hz):
         require(self.chains, "Empty run")
         count = max(c.count for c in self.chains.values())
         winners = [key for key, c in self.chains.items() if c.count == count]
@@ -83,7 +96,8 @@ class Window:
         require(chain.last == self.end or
                 (key in self.after and self.after[key][1] == chain.last),
                 "Incomplete coverage at the end of a run")
-        return key, dict(run=self.run, chains=len(self.chains), **stats(chain.values))
+        timing = chain.tail_timing(hz) if chain.end_ticks is not None else {}
+        return key, dict(run=self.run, chains=len(self.chains), **stats(chain.values), **timing)
 
 
 def read_windows(path, hz, modes=2):
@@ -105,7 +119,7 @@ def read_windows(path, hz, modes=2):
     return windows
 
 
-def read_presents(path, windows, hz):
+def read_presents(path, windows, hz, *, timing=False):
     ends = [w.end for w in windows]
     target = None
     columns = ("processid", "swapchainaddress", "msbetweenpresents")
@@ -130,7 +144,7 @@ def read_presents(path, windows, hz):
         if inside:
             w = windows[i]
             if key not in w.chains:
-                w.chains[key] = Chain()
+                w.chains[key] = Chain(end_ticks=[] if timing else None)
             w.chains[key].add(q, ms, ticks, w.start)
         if follows:
             after = windows[i-1].after
@@ -145,10 +159,10 @@ def compare(manifest, presentmon, hz=10_000_000, *, three_modes=False):
                  ("tray_vs_off_pct", "tray", "off"),
                  ("tray_vs_cli_pct", "tray", "cli")) if three_modes else (("delta_pct", "on", "off"),)
     windows = read_windows(manifest, hz, len(groups))
-    read_presents(presentmon, windows, hz)
+    read_presents(presentmon, windows, hz, timing=three_modes)
     runs, primary = {}, set()
     for w in windows:
-        key, runs[w.pair, w.recording] = w.measure()
+        key, runs[w.pair, w.recording] = w.measure(hz)
         primary.add(key)
 
     blocks = []

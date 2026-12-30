@@ -1,36 +1,9 @@
 #include "compat.hpp"
+#include "collector.hpp"
 #include "system.hpp"
-#include "PresentData/PresentMonTraceConsumer.hpp"
+#include "present_flags.hpp"
 #include "PresentData/PresentMonTraceSession.hpp"
 namespace lab {
-struct Flow {
-    uint64_t present = 0, screen = 0;
-    unsigned alias = 0;
-    bool gap = false;
-};
-struct PipeWriter {
-    HANDLE pipe, parent;
-    bool ok = true;
-    ULONGLONG lastSample = 0;
-    bool send(Packet &p) {
-        DWORD written = 0;
-        auto when = GetTickCount64();
-        if (!lastSample || when - lastSample >= 750 || p.status == 2) {
-            lastSample = when;
-            p.collectorCpu = cpuTime(GetCurrentProcess());
-            p.collectorBytes = rss(GetCurrentProcess());
-        }
-        for (int n = 0; n < 50 && ok; n++) {
-            if (WriteFile(pipe, &p, sizeof p, &written, nullptr) && written == sizeof p) {
-                p.n = p.ns = 0;
-                return true;
-            }
-            if (WaitForSingleObject(parent, 10) != WAIT_TIMEOUT)
-                break;
-        }
-        return ok = false;
-    }
-};
 int collect(const Command &cmd, HANDLE pipe, HANDLE parent) {
     PipeWriter out{pipe, parent};
     Packet p;
@@ -85,7 +58,7 @@ int collect(const Command &cmd, HANDLE pipe, HANDLE parent) {
         vector<shared_ptr<PresentEvent>> events;
         map<uint64_t, Flow> streams;
         map<DWORD, unsigned> threads;
-        deque<pair<uint64_t, bool>> focus;
+        FocusHistory focus;
         auto watch = [&]() {
             DWORD pid = 0;
             GetWindowThreadProcessId(GetForegroundWindow(), &pid);
@@ -122,8 +95,7 @@ int collect(const Command &cmd, HANDLE pipe, HANDLE parent) {
                 if (cmd.full)
                     system->track(v.ThreadId);
                 if (v.IsLost || v.PresentFailed) {
-                    flow.gap = true;
-                    flow.screen = 0;
+                    flow.markGap();
                     ++p.lost;
                     continue;
                 }
@@ -134,11 +106,10 @@ int collect(const Command &cmd, HANDLE pipe, HANDLE parent) {
                 f.thread = alias(v.ThreadId);
                 f.mode = (unsigned)v.PresentMode;
                 f.t = (t - p.start) * scale;
-                if (v.FinalState == PresentResult::Discarded)
-                    f.flags |= Dropped;
-                if (v.Displayed.empty())
-                    f.flags |= Unknown;
+                f.flags = presentFlags(v.FinalState, !v.Displayed.empty());
                 for (auto [type, screen] : v.Displayed) {
+                    if (v.FinalState != PresentResult::Presented)
+                        break;
                     if (type == FrameType::Repeated || type == FrameType::AMD_AFMF || type == FrameType::Intel_XEFG) {
                         if (v.Displayed.size() == 1)
                             f.flags |= type == FrameType::Repeated ? Repeat : Generated;
@@ -147,15 +118,12 @@ int collect(const Command &cmd, HANDLE pipe, HANDLE parent) {
                     }
                     if (type != FrameType::Application)
                         f.flags |= Unknown;
-                    if (flow.screen && screen > flow.screen)
-                        f.shown = float((screen - flow.screen) * scale);
-                    flow.screen = screen;
+                    flow.display(f, screen, scale, focus);
                 }
                 if (!prev || t <= prev)
                     continue;
                 f.ms = (t - prev) * scale;
-                auto entry = upper_bound(focus.begin(), focus.end(), make_pair(t, true));
-                if (entry == focus.begin() || !(--entry)->second || entry->first > prev)
+                if (!focusedThroughout(focus, prev, t))
                     f.flags |= Hidden;
                 if (flow.gap) {
                     f.flags |= Gap;
@@ -169,15 +137,13 @@ int collect(const Command &cmd, HANDLE pipe, HANDLE parent) {
                     f.queue = float((v.GPUStartTime - t) * scale);
                     p.coverage |= 1u << Queue;
                 }
-                p.frames[p.n++] = f;
-                if (p.n == 128 && !out.send(p))
+                if (!out.append(p, f))
                     return;
             }
             Sys::Raw raw;
             while (system->pop(raw)) {
                 raw.s.thread = alias(raw.tid);
-                p.signals[p.ns++] = raw.s;
-                if (p.ns == 128 && !out.send(p))
+                if (!out.append(p, raw.s))
                     return;
             }
             p.kernel = system->error;
@@ -214,13 +180,13 @@ int collect(const Command &cmd, HANDLE pipe, HANDLE parent) {
                 if (total > prevLost) {
                     p.lost += total - prevLost;
                     for (auto &[_, f] : streams)
-                        f.gap = true;
+                        f.markGap();
                     prevLost = total;
                 }
                 checked = now;
             }
             drain();
-            if (p.error)
+            if (p.error || !out.ok)
                 break;
             if (now - sent >= 250 || p.n >= 80 || p.ns >= 80) {
                 out.send(p);
@@ -230,13 +196,21 @@ int collect(const Command &cmd, HANDLE pipe, HANDLE parent) {
                 break;
         }
         shutdown();
-        drain();
-        p.status = 2;
+        if (!out.ok)
+            return 1;
         auto lossesFinal = trace.mNumEventsLost + trace.mNumBuffersLost + system->lost.load() + trace.malformed.load() +
                            pm->mNumOverflowedPresents;
-        if (lossesFinal > prevLost)
+        if (lossesFinal > prevLost) {
             p.lost += lossesFinal - prevLost;
-        out.send(p);
+            for (auto &[_, f] : streams)
+                f.markGap();
+        }
+        drain();
+        if (!out.ok)
+            return 1;
+        p.status = 2;
+        if (!out.send(p))
+            return 1;
     } catch (...) {
         shutdown();
         return fail(ERROR_INVALID_DATA);

@@ -39,6 +39,41 @@ if($r.frames -ne 5 -or $r.lab_stream -ne 2 -or $r.lab_missing -or $r.lab_exclude
 foreach($ms in 8,16,33,100){
  if($r."scheduled_$ms" -ne 1 -or $r."miss_$ms" -ne 0){throw "Missing $ms ms"}
 }
+# PresentMon 2.3.1 --v1_metrics --qpc_time --no_track_input.
+$v1=@(
+ 'Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,Dropped,TimeInSeconds,msInPresentAPI,msBetweenPresents,AllowsTearing,PresentMode,msUntilRenderComplete,msUntilDisplayed,msBetweenDisplayChange,msUntilRenderStart,msGPUActive,QPCTime'
+ 'bench.exe,42,0xA,DXGI,0,0,0,4.0,0.1,2,1,Hardware: Independent Flip,1,2,2,0.1,0.5,1040000'
+ 'bench.exe,42,0xA,DXGI,0,0,1,5.0,0.1,10,1,Hardware: Independent Flip,1,0,0,0.1,0.5,1050000'
+ 'bench.exe,42,0xA,DXGI,0,0,0,6.0,0.1,18,1,Hardware: Independent Flip,1,2,28,0.1,0.5,1060000'
+ 'bench.exe,42,0xA,DXGI,0,0,0,7.0,0.1,35,1,Hardware: Independent Flip,1,2,35,0.1,0.5,1070000'
+ 'bench.exe,42,0xA,DXGI,0,0,0,8.0,0.1,102,1,Hardware: Independent Flip,1,2,102,0.1,0.5,1080000'
+)
+$v1 | Set-Content -LiteralPath $ref -Encoding ASCII
+$r=& $script -Truth $truth -Capture $sample -Origin 1000000 -Reference $ref
+if($r.pm_missing -ne 0 -or $r.pm_mae_median_ms -ne 0){throw 'Failed QPCTime or Dropped check'}
+# A different chain and a different PID must not fill holes at 4 s and 7 s.
+$v1[1]=$v1[1].Replace(',0xA,',',0xB,')
+$v1[4]=$v1[4].Replace(',42,',',43,')
+$v1 | Set-Content -LiteralPath $ref -Encoding ASCII
+$r=& $script -Truth $truth -Capture $sample -Origin 1000000 -Reference $ref
+if($r.pm_missing -ne 2 -or $r.pm_mae_median_ms -ne 0){
+ throw 'Failed reference stream isolation check'
+}
+function Assert-RejectedReference($column,$tick,$expected){
+ @("$column,MsBetweenPresents",'1040000,2',"$tick,10",'1060000,18') |
+  Set-Content -LiteralPath $ref -Encoding ASCII
+ try{$null=& $script -Truth $truth -Capture $sample -Origin 1000000 -Reference $ref}
+ catch{
+  if($_.Exception.Message -ne $expected){throw}
+  return
+ }
+ throw "Accepted invalid $column tick $tick"
+}
+foreach($column in 'QPCTime','TimeInQPC'){
+ Assert-RejectedReference $column '1050000.5' 'Expected integer QPC ticks'
+ Assert-RejectedReference $column '1040000' 'Non-increasing pm timestamps'
+ Assert-RejectedReference $column '1039999' 'Non-increasing pm timestamps'
+}
 $rows=Get-Content -LiteralPath $sample
 $rows[3]='2,5000,10,2,0'
 $rows[5]='2,7200,35,0,1'

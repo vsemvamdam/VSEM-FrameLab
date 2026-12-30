@@ -13,7 +13,7 @@ $measure=Join-Path $PSScriptRoot 'scripts/Measure-Bench.ps1'
 $demo=Join-Path $PSScriptRoot 'examples/Demo.json'
 $manifest=Join-Path $PSScriptRoot 'SHA256SUMS.txt'
 function Test-ReleaseFiles {
- $expected=@('FrameLab-CLI.exe','FrameLab-Bench.exe','FrameLab-Collector.exe','FrameLab-Tests.exe','VSEM-FrameLab.exe','scripts/Measure-Bench.ps1','scripts/Compare-Bench.ps1','examples/Demo.json','Verify-Windows.ps1')
+ $expected=@('FrameLab-CLI.exe','FrameLab-Bench.exe','FrameLab-Collector.exe','FrameLab-Tests.exe','VSEM-FrameLab.exe','scripts/Measure-Bench.ps1','scripts/Compare-Bench.ps1','scripts/compare_presentmon.py','examples/Demo.json','Verify-Windows.ps1')
  $seen=@{}
  foreach($s in Get-Content -LiteralPath $manifest){
   if($s -notmatch '^([0-9a-fA-F]{64})  ([A-Za-z0-9_][A-Za-z0-9_./ -]*)$' -or $s.Contains('..')) {throw 'Unsafe checksum list'}

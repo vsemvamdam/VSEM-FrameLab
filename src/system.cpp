@@ -174,8 +174,8 @@ void Sys::start(DWORD target, LONGLONG t) {
 void Sys::stop() {
     closing = true;
     if (session) {
-        lost += losses(session);
-        losses(session, EVENT_TRACE_CONTROL_STOP);
+        auto before = losses(session);
+        lost += max(before, losses(session, EVENT_TRACE_CONTROL_STOP));
         session = 0;
     }
     if (trace != INVALID_PROCESSTRACE_HANDLE) {

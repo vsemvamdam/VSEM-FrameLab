@@ -53,7 +53,7 @@ inline ULONG losses(TRACEHANDLE h, ULONG control = EVENT_TRACE_CONTROL_QUERY) {
     p.p.Wnode.BufferSize = sizeof p;
     p.p.LoggerNameOffset = sizeof(p.p);
     if (h && ControlTraceW(h, nullptr, &p.p, control) == ERROR_SUCCESS)
-        return p.p.EventsLost + p.p.RealTimeBuffersLost;
+        return p.p.EventsLost + p.p.RealTimeBuffersLost + p.p.LogBuffersLost;
     return 0;
 }
 } // namespace lab

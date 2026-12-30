@@ -539,6 +539,11 @@ void PMTraceSession::Stop()
         mNumBuffersLost = sessionProps.LogBuffersLost + sessionProps.RealTimeBuffersLost;
 
         status = ControlTraceW(mSessionHandle, nullptr, &sessionProps, EVENT_TRACE_CONTROL_STOP);
+        if (status == ERROR_SUCCESS) {
+            // STOP includes the final flush. Both snapshots are cumulative.
+            mNumEventsLost = sessionProps.EventsLost;
+            mNumBuffersLost = sessionProps.LogBuffersLost + sessionProps.RealTimeBuffersLost;
+        }
 
         mSessionHandle = 0; // mSessionHandle is no longer valid after EVENT_TRACE_CONTROL_STOP
     }

@@ -146,6 +146,49 @@ int main()
     stringstream semi("FrameTimeUs;FrameType\n2800;Application\n5500;AMD AFMF\n");
     auto v = readCsv(semi);
     REQUIRE(v.axis == CPU && abs(analyze(v).s.med - 2.8) < 1e-6);
+    auto parseCsv = [](const string &text, double hz = 0.) {
+        stringstream source(text);
+        return readCsv(source, hz);
+    };
+    // v1 keeps relative seconds even with --qpc_time. Dropped Presents still have a start.
+    auto v1 = parseCsv("Application,ProcessID,SwapChainAddress,Dropped,TimeInSeconds,msInPresentAPI,"
+                       "msBetweenPresents,msBetweenDisplayChange,msUntilRenderStart,msGPUActive,QPCTime\n"
+                       "game.exe,42,0x01,0,1.002,0.1,2,4,0.25,1.5,100020000\n"
+                       "game.exe,42,0x01,1,1.004,0.1,2,0,0.5,1.25,100040000\n"
+                       "game.exe,42,0x01,0,1.012,0.1,2,8,0.5,1.25,100120000\n");
+    REQUIRE(v1.axis == Present && v1.frames.size() == 3 && analyze(v1).s.n == 2);
+    REQUIRE(v1.frames[0].gpu == 1.5 && v1.frames[0].queue == .25 && v1.frames[0].shown == 4);
+    REQUIRE((v1.frames[1].flags & Dropped) && (v1.frames[2].flags & Gap) && abs(v1.frames[2].t - 12) < 1e-8);
+    string compact = "QPCTime,msBetweenPresents\n100020000,2\n100100000,2\n";
+    REQUIRE(parseCsv(compact, 10000000).frames[1].t == 10);
+    REQUIRE(parseCsv(compact).frames[1].t == 4);
+    auto v1Seconds = parseCsv("QPCTime,msBetweenPresents\n10.002,2\n10.010,2\n", 10000000);
+    REQUIRE(abs(v1Seconds.frames[1].t - 10) < 1e-8);
+    auto v1Date = parseCsv("TimeInSeconds,msBetweenPresents\n2025-1-1 1:02:03.000000000,2\n");
+    REQUIRE(v1Date.frames[0].t == 2);
+    // PresentMon 2.3.1 default metrics include both Present and CPU timestamps.
+    auto standard = parseCsv("TimeInMs,MsBetweenPresents,CPUStartTimeInMs,MsBetweenAppStart\n"
+                             "100,2,88,12\n102,2,101,1\n");
+    REQUIRE(standard.axis == Present && standard.frames[1].t == 4 && !(standard.frames[1].flags & Gap));
+    auto qpcMs = parseCsv("TimeInSeconds,MsBetweenPresents,CPUStartQPCTimeInMs\n100,2,10008\n102,2,10011\n");
+    REQUIRE(qpcMs.frames[1].t == 4 && !(qpcMs.frames[1].flags & Gap));
+    auto ticks = parseCsv("TimeInQPC,MsBetweenPresents,CPUStartQPC\n"
+                          "9007199254740993,1,1000\n9007199254741094,1,2000\n", 100000);
+    REQUIRE(abs(ticks.frames[1].t - 2.01) < 1e-10);
+    auto noPresentTime = parseCsv("CPUStartQPC,MsBetweenPresents\n1000,2\n1200,2\n", 10000);
+    REQUIRE(noPresentTime.frames[1].t == 4 && !(noPresentTime.frames[1].flags & Gap));
+    auto missingTime = parseCsv("TimeInMs,MsBetweenPresents\n100,2\nNA,4\n106,2\n");
+    REQUIRE(missingTime.frames[2].t == 8 && !(missingTime.frames[2].flags & Gap));
+    // v2 FrameTime starts at the CPU timestamp, so the frame ends one duration later.
+    auto v2 = parseCsv("CPUStartQPC,FrameTime\n100000,2\n100030,4\n", 10000);
+    REQUIRE(v2.axis == CPU && v2.frames[0].t == 2 && v2.frames[1].t == 7);
+    auto v2Ms = parseCsv("CPUStartQPCTime,FrameTime\n10000,2\n10003,4\n", 10000);
+    REQUIRE(v2Ms.frames[1].t == 7);
+    auto chains = parseCsv("ProcessID,SwapChainAddress,MsBetweenPresents\n"
+                           "1,A,2\n1,A,NA\n1,B,3\n1,A,2\n1,B\n2,B,2\n1,B,3\n");
+    REQUIRE(chains.invalid == 2 && chains.frames.size() == 5);
+    REQUIRE(!(chains.frames[1].flags & Gap) && (chains.frames[2].flags & Gap) && chains.frames[2].t == 4);
+    REQUIRE(!(chains.frames[3].flags & Gap) && (chains.frames[4].flags & Gap) && chains.frames[4].t == 6);
     for (string s : vector<string>{"", "{}", js.str() + "X", js.str().substr(0, 80), string(120000, '[')})
         REQUIRE(fails([&] {
             stringstream bad(s);

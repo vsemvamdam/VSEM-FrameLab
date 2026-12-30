@@ -2043,9 +2043,14 @@ void PMTraceConsumer::CompletePresent(std::shared_ptr<PresentEvent> const& p)
     //
     // We handle this by throwing away all queued presents up to this point.
     if (!mHasCompletedAPresent && !p->IsLost) {
+        // Removing a DWM present may complete its dependents before we visit their process.
+        for (auto const& pr : mOrderedPresentsByProcessId) {
+            for (auto const& entry : pr.second) {
+                entry.second->StartupDiscard = true;
+            }
+        }
         for (auto const& pr : mOrderedPresentsByProcessId) {
             for (auto orderedPresents = &pr.second; !orderedPresents->empty(); ) {
-                orderedPresents->begin()->second->StartupDiscard = true;
                 RemoveLostPresent(orderedPresents->begin()->second);
             }
         }
@@ -2273,6 +2278,7 @@ void PMTraceConsumer::CompletePresent(std::shared_ptr<PresentEvent> const& p)
                 deferredPresent->IsLost = true;
             }
             deferredPresent->WaitingForFlipFrameType = false;
+            deferredPresent->WaitingForFrameId = false;
             StopTrackingPresent(deferredPresent);
             UpdateReadyCount(false);
         }

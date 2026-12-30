@@ -405,6 +405,6 @@ void View::draw(Paint &p) {
                      ? tr("Перетащите CSV или JSON в окно для разбора", "Drop a CSV or JSON file here to review it")
                      : tr("Данные остаются на этом ПК", "All data stays on this PC");
     t(33, 720, 912, footer, 14, sub);
-    t(970, 720, 155, "FrameLab   /   1.1", 13, sub, 500, 2);
+    t(970, 720, 155, "FrameLab   /   1.1.1", 13, sub, 500, 2);
 }
 } // namespace lab

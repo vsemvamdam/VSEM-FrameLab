@@ -1,6 +1,8 @@
 #include "lab.hpp"
+#include <charconv>
 #include <cstdlib>
 #include <cctype>
+#include <optional>
 namespace lab {
 namespace {
 [[noreturn]] void bad() { throw runtime_error("Invalid format, value or size / Неверный формат, значение или размер"); }
@@ -69,6 +71,19 @@ double number(string x, double fallback = -1) {
     if (*end || !isfinite(n) || abs(n) > 1e18)
         bad();
     return n;
+}
+optional<uint64_t> qpcTick(const string &text) {
+    uint64_t tick;
+    auto result = from_chars(text.data(), text.data() + text.size(), tick);
+    if (result.ec == errc{} && result.ptr == text.data() + text.size())
+        return tick;
+    // Handle missing values and integral ticks written in decimal/scientific notation.
+    double value = number(text);
+    if (value < 0)
+        return nullopt;
+    if (value != trunc(value))
+        bad();
+    return uint64_t(value);
 }
 unsigned natural(double n, double limit = 4294967295.) {
     if (n < 0 || n > limit || trunc(n) != n)
@@ -201,20 +216,23 @@ Run readCsv(istream &in, double hz, unsigned pid) {
     else if (!own && metric != "msbetweenpresents")
         r.axis = CPU;
     double unit = metric == "frametimes" ? 1000 : metric == "frametimeus" || metric == "frametime (us)" ? .001 : 1;
-    int stamp = col({"endms", "timeinseconds", "timeinms", "timeinqpc", "cpustarttimeinseconds", "cpustarttime",
-                     "cpustartqpctime", "cpustarttimeinms", "cpustartqpctimeinms", "cpustartqpc"});
-    double factor = 1;
-    if (stamp >= 0) {
-        auto n = cols[stamp];
-        if (n.find("seconds") != string::npos)
-            factor = 1000;
-        if (n == "timeinqpc" || n == "cpustartqpc") {
-            if (hz >= 1000 && hz <= 1e10)
-                factor = 1000 / hz;
-            else
-                stamp = -1;
-        }
+    // PresentStartTime ends a Present interval. CPUStart is a different clock point.
+    int stamp = col({"endms"});
+    int presentStamp = col({"timeinms", "timeinseconds", "timeinqpc", "qpctime"});
+    int cpuStamp = col({"cpustarttimeinseconds", "cpustarttime", "cpustartqpctime", "cpustarttimeinms",
+                        "cpustartqpctimeinms", "cpustartqpc"});
+    if (stamp < 0) {
+        stamp = r.axis == CPU && cpuStamp >= 0 ? cpuStamp : presentStamp;
+        if (stamp < 0 && r.axis == Display)
+            stamp = cpuStamp;
     }
+    const string clockName = stamp < 0 ? "" : cols[stamp];
+    // PresentMon 2.3.1 default metrics with --qpc_time_ms label relative milliseconds TimeInSeconds.
+    bool mislabeledMs = clockName == "timeinseconds" && h.count("cpustartqpctimeinms");
+    bool rawQpc = clockName == "timeinqpc" || clockName == "cpustartqpc";
+    bool legacyQpc = clockName == "qpctime";
+    bool hasHz = hz >= 1000 && hz <= 1e10;
+    bool seconds = (clockName == "timeinseconds" && !mislabeledMs) || clockName == "cpustarttimeinseconds" || legacyQpc;
     int process = col({"processid"}), chain = col({"swapchainaddress", "stream"}), app = col({"application"}),
         thread = col({"threadid", "thread"}), mode = col({"presentmode", "mode"}), type = col({"frametype"}),
         drop = col({"dropped"}), disp = col({"msbetweendisplaychange", "displayedtime", "displayms"}),
@@ -230,7 +248,11 @@ Run readCsv(istream &in, double hz, unsigned pid) {
     if (pid && process < 0)
         bad();
     map<string, unsigned> streams, threads, modes;
-    map<unsigned, double> elapsed, last;
+    struct StreamState {
+        double end = -1;
+        bool missing = false;
+    };
+    map<unsigned, StreamState> states;
     auto alias = [](map<string, unsigned> &m, const string &x, unsigned limit) {
         if (x.empty())
             return 0u;
@@ -239,15 +261,16 @@ Run readCsv(istream &in, double hz, unsigned pid) {
             bad();
         return v;
     };
-    double origin = -1;
-    bool missing = false;
+    optional<double> origin;
+    uint64_t firstTick = 0;
     while (lineRead()) {
         if (line.empty() || line == "\r")
             continue;
         auto row = split(line, delim);
-        if (row.size() != cols.size()) {
+        bool malformed = row.size() != cols.size();
+        if (malformed && int(row.size()) <= max({process, app, chain})) {
+            // Without the stream identity, only the file-wide invalid count is reliable.
             ++r.invalid;
-            missing = true;
             continue;
         }
         auto value = [&](int i) { return i < 0 ? string{} : row[i]; };
@@ -255,23 +278,24 @@ Run readCsv(istream &in, double hz, unsigned pid) {
         auto name = value(app);
         if (name == "vsem-framelab.exe" || name == "framelab-cli.exe" || name == "framelab-collector.exe")
             continue;
-        if (pid && natural(n(process)) != pid)
+        if (pid && (malformed ? value(process) != to_string(pid) : natural(n(process)) != pid))
             continue;
         Frame f;
         f.stream = alias(streams, value(process) + "|" + name + "|" + value(chain), 4096);
-        f.thread = alias(threads, value(thread), 65535);
-        f.mode = alias(modes, value(mode), 4096);
-        f.ms = n(dt) * unit;
+        auto &state = states[f.stream];
+        f.ms = malformed ? 0 : n(dt) * unit;
         if (f.ms <= 0) {
             ++r.invalid;
-            missing = true;
+            state.missing = true;
             continue;
         }
+        f.thread = alias(threads, value(thread), 65535);
+        f.mode = alias(modes, value(mode), 4096);
         if (f.ms > MaxTime)
             bad();
-        if (missing) {
+        if (state.missing) {
             f.flags |= Gap;
-            missing = false;
+            state.missing = false;
         }
         auto ty = value(type);
         if (ty == "repeated")
@@ -320,22 +344,36 @@ Run readCsv(istream &in, double hz, unsigned pid) {
             r.coverage |= 1 << Gpu;
         if (f.queue >= 0)
             r.coverage |= 1 << Queue;
-        double ts = n(stamp);
-        if (ts >= 0) {
-            ts *= factor;
-            if (cols[stamp].find("cpustart") == 0 && r.axis == CPU)
-                ts += f.ms;
-            if (origin < 0)
-                origin = own ? 0 : max(0., ts - f.ms);
-            f.t = max(0., ts - origin);
-            if (last.count(f.stream) && f.t <= last[f.stream])
+        f.t = max(0., state.end) + f.ms;
+        // v1 emits QPCTime as integer ticks or, with --qpc_time_ms, decimal seconds.
+        // Full v1 files use the unambiguous TimeInSeconds column above.
+        bool ticks = rawQpc || (legacyQpc && row[stamp].find_first_of(".,") == string::npos);
+        bool wallClock = clockName == "timeinseconds" && row[stamp].find(':') != string::npos;
+        optional<double> ts;
+        if (ticks && hasHz) {
+            if (auto tick = qpcTick(row[stamp])) {
+                // Subtract before conversion to preserve tick differences above 2^53.
+                if (!origin)
+                    firstTick = *tick;
+                ts = (*tick >= firstTick ? double(*tick - firstTick) : -double(firstTick - *tick)) * 1000 / hz;
+            }
+        } else if (!ticks && !wallClock && stamp >= 0) {
+            double value = n(stamp);
+            if (value >= 0)
+                ts = value * (seconds ? 1000 : 1);
+        }
+        if (ts) {
+            if (stamp == cpuStamp && r.axis == CPU)
+                *ts += f.ms;
+            if (!origin)
+                origin = ticks ? *ts - f.t : own ? 0 : max(0., *ts - f.t);
+            f.t = max(0., *ts - *origin);
+            if (state.end >= 0 && f.t <= state.end)
                 f.flags |= Reset;
-            if (last.count(f.stream) && r.axis == Present && f.t - last[f.stream] > f.ms + max(2., f.ms * .25) && !own)
+            if (state.end >= 0 && r.axis == Present && f.t - state.end > f.ms + max(2., f.ms * .25) && !own)
                 f.flags |= Gap;
-            last[f.stream] = f.t;
-        } else
-            f.t = elapsed[f.stream] + f.ms;
-        elapsed[f.stream] = f.t;
+        }
+        state.end = f.t;
         if (r.frames.size() >= MaxFrames)
             bad();
         r.frames.push_back(f);

@@ -1,4 +1,5 @@
 #include "win.hpp"
+#include "capture_buffer.hpp"
 #include <tlhelp32.h>
 #include <psapi.h>
 #include <tdh.h>
@@ -210,7 +211,7 @@ void Capture::loop(DWORD pid, bool full, bool elevate) {
     if (full)
         nv = make_unique<Nv>();
     run.frames.reserve(65536);
-    unsigned lostBefore = 0;
+    CaptureBuffer buffer{run};
     ULONGLONG lastData = GetTickCount64();
     while (!finished) {
         if (stop && !sent) {
@@ -238,6 +239,9 @@ void Capture::loop(DWORD pid, bool full, bool elevate) {
         }
         lastData = GetTickCount64();
         if (p.error) {
+            if (p.error == ERROR_BUFFER_OVERFLOW)
+                buffer.frames({}, max<unsigned>(p.lost, 1));
+            lost = buffer.losses();
             error = p.error;
             break;
         }
@@ -248,23 +252,11 @@ void Capture::loop(DWORD pid, bool full, bool elevate) {
         start = p.start;
         running = true;
         kernel = p.kernel;
-        lost = p.lost;
         startup = p.startup;
         coverage = p.coverage;
-        if (p.lost > lostBefore) {
-            for (auto it = run.frames.rbegin();
-                 it != run.frames.rend() && it->t > double(ticks() - p.start) * 1000 / hz() - 2500; it++)
-                it->flags |= Gap;
-            lostBefore = p.lost;
-        }
-        for (unsigned i = 0; i < p.n; i++) {
-            if (run.frames.size() >= MaxFrames) {
-                stop = true;
-                error = ERROR_BUFFER_OVERFLOW;
-                break;
-            }
-            run.frames.push_back(p.frames[i]);
-        }
+        buffer.frames({p.frames, p.n}, p.lost);
+        if (buffer.droppedFrames)
+            stop = true;
         if (p.n) {
             lock_guard lock(mx);
             for (unsigned i = 0; i < p.n; i++) {
@@ -274,21 +266,11 @@ void Capture::loop(DWORD pid, bool full, bool elevate) {
                     recent.pop_front();
             }
         }
-        auto add = [&](Signal e) {
-            if (run.signals.size() < MaxSignals)
-                run.signals.push_back(e);
-            else if (!stop) {
-                stop = true;
-                error = ERROR_BUFFER_OVERFLOW;
-            }
-        };
         for (unsigned i = 0; i < p.ns; i++)
-            add(p.signals[i]);
+            buffer.signal(p.signals[i]);
         auto m = mark.exchange(0);
-        if (m > p.start) {
-            add({(m - p.start) * 1000. / hz(), 0, Mark});
+        if (m > p.start && buffer.signal({(m - p.start) * 1000. / hz(), 0, Mark}))
             run.coverage |= 1 << Mark;
-        }
         if (lastData - last >= 1000 || p.status == 2) {
             last = lastData;
             auto secs = max(.001, (last - t0) / 1000.);
@@ -298,15 +280,17 @@ void Capture::loop(DWORD pid, bool full, bool elevate) {
             peakMB = max(peakMB.load(), memory.load());
             if (nv) {
                 int val = nv->poll();
-                if (val >= 0) {
-                    add({(ticks() - p.start) * 1000. / hz(), float(val), Load});
+                if (val >= 0 && buffer.signal({(ticks() - p.start) * 1000. / hz(), float(val), Load})) {
                     run.coverage |= 1 << Load;
                 }
             }
         }
+        lost = buffer.losses();
         finished = p.status == 2;
     }
-    run.lost = lost;
+    buffer.finish();
+    if (finished && buffer.droppedFrames)
+        error = ERROR_BUFFER_OVERFLOW;
     run.coverage |= coverage;
     if ((!error || error == ERROR_BUFFER_OVERFLOW) && !run.frames.empty())
         validate(run);

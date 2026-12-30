@@ -2,6 +2,13 @@ param([Parameter(Mandatory)][string]$Truth,[string]$Capture,[double]$Origin=0,[s
 $ErrorActionPreference='Stop'
 $ci=[Globalization.CultureInfo]::InvariantCulture
 function Number($v) { [double]::Parse($v, $ci) }
+function Read-Qpc([string]$value) {
+ [long]$ticks=0
+ if(![long]::TryParse($value,[Globalization.NumberStyles]::None,$ci,[ref]$ticks)){
+  throw 'Expected integer QPC ticks'
+ }
+ return $ticks
+}
 function Get-Median([double[]]$values) {
  if (!$values.Count) { return $null }
  [array]::Sort($values)
@@ -31,7 +38,27 @@ if ($Capture) {
  $result['lab_stream']=$main
  $samples=@($all | Where-Object {[int]$_.Stream -eq $main})
  $loops=@(@{prefix='lab';samples=$samples})
- if ($Reference) {$loops+=@{prefix='pm';samples=@(Import-Csv -LiteralPath $Reference)}}
+ if ($Reference) {
+  $pmRows=@(Import-Csv -LiteralPath $Reference)
+  if(!$pmRows.Count){throw 'No pm data'}
+  $fields=$pmRows[0].PSObject.Properties.Name
+  if($fields -contains 'QPCTime'){$clock='QPCTime'}
+  elseif($fields -contains 'TimeInQPC'){$clock='TimeInQPC'}
+  else{throw 'Expected QPCTime or TimeInQPC in reference'}
+  # Dropped still describes a Present. Never fill gaps from a different chain or PID.
+  $chains=@{}
+  $primary=$null
+  $best=0
+  foreach($row in $pmRows){
+   if([string]$row.MsBetweenPresents -in @('','NA','N/A')){continue}
+   $key="$($row.ProcessID)/$($row.SwapChainAddress)"
+   if(!$chains.ContainsKey($key)){$chains[$key]=[Collections.Generic.List[object]]::new()}
+   $chain=$chains[$key]
+   $chain.Add($row)
+   if($chain.Count -gt $best){$primary=$chain;$best=$chain.Count}
+  }
+  $loops+=@{prefix='pm';samples=$primary}
+ }
  foreach ($loop in $loops) {
   $prefix=$loop.prefix
   $times=[Collections.Generic.List[double]]::new()
@@ -41,14 +68,16 @@ if ($Capture) {
   foreach($row in $loop.samples) {
    if($prefix -eq 'lab'){
     $q=$Origin+(Number $row.EndMs)*$hz/1000
-    $times.Add($q)
     $deltas.Add((Number $row.PresentMs))
     $flags.Add([int]$row.Flags)
     if([int]$row.Peak){$peaks.Add($q)}
-   } elseif ($row.TimeInQPC -and $row.MsBetweenPresents -notin @('','NA')){
-    $times.Add((Number $row.TimeInQPC))
+   } else {
+    $q=Read-Qpc $row.$clock
     $deltas.Add((Number $row.MsBetweenPresents))
    }
+   # The nearest-neighbour search advances only on strictly increasing timestamps.
+   if($times.Count -and $q -le $times[$times.Count-1]){throw "Non-increasing $prefix timestamps"}
+   $times.Add($q)
   }
   if (!$times.Count) {throw "No $prefix data"}
   $idx=0
@@ -58,8 +87,11 @@ if ($Capture) {
   $scheduled=[Collections.Generic.List[double]]::new()
   $result[$prefix+'_missing']=0
   if ($prefix -eq 'lab') {foreach ($delay in 8,16,33,100){$result['scheduled_'+$delay]=0;$result['miss_'+$delay]=0}}
+  $previous=$null
   foreach($f in $stable){
-   $q=Number $f.QPC
+   $q=Read-Qpc $f.QPC
+   if($null -ne $previous -and $q -le $previous){throw 'Non-increasing bench timestamps'}
+   $previous=$q
    while ($idx+1 -lt $times.Count -and [math]::Abs($times[$idx+1]-$q) -lt [math]::Abs($times[$idx]-$q)){$idx++}
    if ($idx -eq $lastMatch -or [math]::Abs($times[$idx]-$q) -gt .00075*$hz){$result[$prefix+'_missing']++}
    else {

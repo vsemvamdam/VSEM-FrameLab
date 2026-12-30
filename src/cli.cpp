@@ -6,7 +6,7 @@
 using namespace lab;
 static int help() {
     cerr << "FrameLab-CLI self-check | analyze <CSV|JSON|demo> [out.json|out.csv] [--hz N] [--pid N]\n"
-            "capture <PID|cs2> <seconds> <out.json|out.csv> [--full] [--elevate]\n"
+            "capture <PID|cs2> <seconds> <out.json|out.csv> [--full] [--elevate] [--print-clock]\n"
             "compare <A.json...> --b <B.json...> [--warm sec] [--length sec] [--a-label "
             "map/segment/res/fps/driver/setting/value] [--b-label ...]\n";
     return 2;
@@ -60,7 +60,7 @@ int main(int argc, char **argv) {
         if (a[1] == "self-check" && argc == 2) {
             auto r = demo();
             auto z = analyze(r);
-            cout << "FrameLab 1.1   /   PresentData 2.3.1   /   demo=" << z.peaks.size() << "\n";
+            cout << "FrameLab 1.1.1   /   PresentData 2.3.1   /   demo=" << z.peaks.size() << "\n";
 #ifdef _WIN32
             for (auto &s : diagnostics(false))
                 cout << s << "\n";
@@ -142,12 +142,14 @@ int main(int argc, char **argv) {
         }
 #ifdef _WIN32
         if (a[1] == "capture" && argc >= 5) {
-            bool full = false, elevate = false, sync = false;
+            bool full = false, elevate = false, sync = false, printClock = false;
             for (int i = 5; i < argc; i++)
                 if (a[i] == "--full")
                     full = true;
                 else if (a[i] == "--elevate")
                     elevate = true;
+                else if (a[i] == "--print-clock")
+                    printClock = true;
                 else if (a[i] == "--bench-sync")
                     sync = true;
                 else
@@ -204,7 +206,7 @@ int main(int argc, char **argv) {
                     c.stop = true;
                 Sleep(100);
             }
-            if (c.error) {
+            if (c.error && (c.error != ERROR_BUFFER_OVERFLOW || c.run.frames.empty())) {
                 cerr << errorText(c.error, false) << " (" << c.error << ")\n";
                 return 3;
             }
@@ -212,11 +214,18 @@ int main(int argc, char **argv) {
                 return 4;
             auto z = analyze(c.run);
             save(dst, c.run, z);
+            // Explicit local correlation only. Keep absolute QPC out of exported sessions.
+            if (printClock)
+                cout << "capture_qpc=" << c.start.load() << " frequency=" << uint64_t(hz()) << endl;
             if (sync)
                 cout << "bench_origin=" << c.start.load() << endl;
             cout << summary(c.run, z) << "\ncpu_pct=" << num(c.cpu, 4) << " peak_mb=" << num(c.peakMB)
                  << " lost=" << c.lost << " kernel=" << c.kernel << " coverage=" << c.coverage
                  << " startup=" << c.startup << endl;
+            if (c.error) {
+                cerr << "Capture limit reached. Partial capture saved.\n";
+                return 3;
+            }
             return z.s.n ? 0 : 4;
         }
 #endif

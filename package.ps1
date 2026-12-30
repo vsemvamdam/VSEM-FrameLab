@@ -24,6 +24,7 @@ foreach($name in 'README.md','STATUS.md','Verify-Windows.ps1','licenses','docs',
 $null=New-Item -ItemType Directory -Path (Join-Path $folder 'scripts')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'scripts/Measure-Bench.ps1') -Destination (Join-Path $folder 'scripts')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'scripts/Compare-Bench.ps1') -Destination (Join-Path $folder 'scripts')
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'scripts/compare_presentmon.py') -Destination (Join-Path $folder 'scripts')
 $lines=Get-ChildItem -File -Recurse -LiteralPath $folder | Sort-Object FullName | ForEach-Object {
  $relative=$_.FullName.Substring($folder.Length+1).Replace('\','/')
  (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()+'  '+$relative

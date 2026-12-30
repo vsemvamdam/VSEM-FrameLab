@@ -85,6 +85,37 @@ int wmain() {
     flow.display(afterGap, 120, 0.5, focus);
     REQUIRE(flow.gap && afterGap.shown == -1);
     {
+        LivePreview preview;
+        vector<Frame> frames{{1, 1}, {2, 1}};
+        preview.publish(frames);
+        REQUIRE(preview.snapshot().empty());
+        preview.show(true);
+        preview.publish(frames);
+        REQUIRE(preview.snapshot().size() == 2);
+        preview.show(false);
+        REQUIRE(preview.snapshot().empty());
+        for (int i = 3; i <= 40000; ++i)
+            frames.push_back({double(i), 1});
+        preview.publish(frames);
+        REQUIRE(preview.snapshot().empty() && frames.size() == 40000);
+        preview.show(true);
+        preview.publish(frames);
+        auto tail = preview.snapshot();
+        REQUIRE(tail.size() == 7001 && tail.front().t == 33000 && tail.back().t == 40000);
+        preview.show(true);
+        frames.push_back({40001, 1});
+        preview.publish(frames);
+        preview.publish(frames);
+        tail = preview.snapshot();
+        REQUIRE(tail.size() == 7001 && tail.front().t == 33001 && tail.back().t == 40001);
+        for (int i = 1; i <= 20000; ++i)
+            frames.push_back({40001 + i * .2, .2});
+        preview.publish(frames);
+        REQUIRE(preview.snapshot().size() == 16384 && frames.size() == 60001);
+        preview.show(false);
+        REQUIRE(preview.snapshot().empty());
+    }
+    {
         Run run;
         CaptureBuffer buffer{run, 3, 1};
         REQUIRE(buffer.signal(Signal{}));

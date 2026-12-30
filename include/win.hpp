@@ -1,5 +1,6 @@
 #pragma once
 #include "lab.hpp"
+#include "live_preview.hpp"
 #include <windows.h>
 #include <psapi.h>
 #include <shellapi.h>
@@ -117,8 +118,7 @@ struct Capture {
     atomic<LONGLONG> start = 0, mark = 0;
     atomic<double> cpu = 0, memory = 0, peakMB = 0;
     Run run;
-    mutex mx;
-    deque<Frame> recent;
+    LivePreview preview;
     thread worker;
     void begin(DWORD pid, bool full, bool elevate);
     void loop(DWORD pid, bool full, bool elevate);

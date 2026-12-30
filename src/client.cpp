@@ -213,12 +213,14 @@ void Capture::loop(DWORD pid, bool full, bool elevate) {
     run.frames.reserve(65536);
     CaptureBuffer buffer{run};
     ULONGLONG lastData = GetTickCount64();
+    // Each successful read replaces the entire packet. Keep one buffer
+    // across empty nonblocking polls as well as successful deliveries.
+    Packet p;
     while (!finished) {
         if (stop && !sent) {
             DWORD x = StopCode;
             sent = WriteFile(pipe, &x, sizeof x, &n, nullptr) != FALSE;
         }
-        Packet p;
         if (!ReadFile(pipe, &p, sizeof p, &n, nullptr)) {
             if (GetLastError() != ERROR_NO_DATA || GetTickCount64() - lastData > 12000) {
                 error = ERROR_BROKEN_PIPE;
@@ -257,15 +259,8 @@ void Capture::loop(DWORD pid, bool full, bool elevate) {
         buffer.frames({p.frames, p.n}, p.lost);
         if (buffer.droppedFrames)
             stop = true;
-        if (p.n) {
-            lock_guard lock(mx);
-            for (unsigned i = 0; i < p.n; i++) {
-                auto f = p.frames[i];
-                recent.push_back(f);
-                while (recent.size() > 16384 || recent.front().t < f.t - 7000)
-                    recent.pop_front();
-            }
-        }
+        if (p.n)
+            preview.publish(run.frames);
         for (unsigned i = 0; i < p.ns; i++)
             buffer.signal(p.signals[i]);
         auto m = mark.exchange(0);

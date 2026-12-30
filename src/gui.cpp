@@ -186,6 +186,9 @@ struct App : View {
     string T(string ru, string enText) { return tr(ru, enText); }
     void refresh() { InvalidateRect(w, nullptr, FALSE); }
     void paint() {
+        // A pending WM_PAINT must not recreate the Direct2D target in the tray.
+        if (!IsWindowVisible(w) || IsIconic(w))
+            return;
         RECT rc;
         GetClientRect(w, &rc);
         if (!rc.right || !rc.bottom)
@@ -349,6 +352,7 @@ struct App : View {
         waiting = true;
         elevated = elevate;
         cap = make_unique<Capture>();
+        cap->preview.show(page == Rec && IsWindowVisible(w) && !IsIconic(w));
         cap->begin(pid, full, elevate);
     }
     void stopNow() {
@@ -435,19 +439,16 @@ struct App : View {
             if (tray)
                 setTray(true);
         }
-        if (!IsWindowVisible(w) || IsIconic(w))
+        bool visible = IsWindowVisible(w) && !IsIconic(w);
+        cap->preview.show(visible && page == Rec);
+        if (!visible)
             return;
         int secs = int((ticks() - cap->start.load()) / hz());
         clock =
             (secs < 600 ? "0" : "") + to_string(secs / 60) + ":" + (secs % 60 < 10 ? "0" : "") + to_string(secs % 60);
         if (page == Rec) {
-            vector<Frame> tmp;
-            {
-                lock_guard guard(cap->mx);
-                tmp.assign(cap->recent.begin(), cap->recent.end());
-            }
             Run rec;
-            rec.frames = std::move(tmp);
+            rec.frames = cap->preview.snapshot();
             auto id = mainStream(rec);
             live.clear();
             for (auto &f : rec.frames)
@@ -569,6 +570,8 @@ struct App : View {
         focus = 0;
         if (id >= Rec && id <= Check) {
             page = id;
+            if (cap)
+                cap->preview.show(page == Rec && IsWindowVisible(w) && !IsIconic(w));
             if (page == Check)
                 info = diagnostics(en);
             return;
@@ -874,7 +877,11 @@ struct App : View {
             tick();
             return 0;
         case WM_SIZE:
+            if (cap)
+                cap->preview.show(a != SIZE_MINIMIZED && page == Rec && IsWindowVisible(w));
             if (a == SIZE_MINIMIZED) {
+                screen.Reset();
+                live.clear();
                 setTray(true);
                 if (tray)
                     ShowWindow(w, SW_HIDE);

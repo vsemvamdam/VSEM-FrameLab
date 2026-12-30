@@ -60,7 +60,7 @@ int main(int argc, char **argv) {
         if (a[1] == "self-check" && argc == 2) {
             auto r = demo();
             auto z = analyze(r);
-            cout << "FrameLab 1.1.1   /   PresentData 2.3.1   /   demo=" << z.peaks.size() << "\n";
+            cout << "FrameLab 1.1.2   /   PresentData 2.3.1   /   demo=" << z.peaks.size() << "\n";
 #ifdef _WIN32
             for (auto &s : diagnostics(false))
                 cout << s << "\n";
